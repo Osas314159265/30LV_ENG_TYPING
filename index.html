@@ -454,6 +454,34 @@
   .pin-error{ min-height:22px; color:var(--wrong); font-size:14px; font-weight:600; margin-top:8px; }
   .pin-modal.shake{ animation:shake .3s ease; }
 
+  /* ---- สถานะภาษาคีย์บอร์ด (มุมขวาล่าง) ---- */
+  .kbd-status{
+    position:fixed; right:14px; bottom:14px; z-index:40;
+    display:flex; align-items:center; gap:12px;
+    max-width:min(92vw,380px);
+    background:rgba(255,255,255,.97);
+    border:4px solid #d8d4ef; border-radius:20px;
+    padding:10px 16px 10px 12px;
+    box-shadow:0 8px 24px rgba(0,0,0,.28);
+    pointer-events:none; /* ไม่รับการคลิก จะได้ไม่แย่งโฟกัสจากเกม */
+    transition:border-color .2s ease, background .2s ease;
+  }
+  .kbd-icon{
+    flex:none; width:52px; height:52px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center;
+    font-family:'Sarabun',sans-serif; font-weight:800; font-size:30px; line-height:1;
+    background:#eceaf8; color:var(--ink);
+  }
+  .kbd-title{ font-weight:800; font-size:20px; line-height:1.25; color:var(--ink); }
+  .kbd-sub{ font-weight:600; font-size:14px; line-height:1.35; color:var(--pending); margin-top:2px; }
+  .kbd-status.ok{ border-color:#3ec97a; }
+  .kbd-status.ok .kbd-icon{ background:#e1f7ea; color:#17924f; }
+  .kbd-status.ok .kbd-sub{ color:#17924f; }
+  .kbd-status.warn{ border-color:#ff9f43; background:#fff6ea; animation:kbdPulse 1.2s ease-in-out infinite; }
+  .kbd-status.warn .kbd-icon{ background:#ffe3c2; color:#a3470a; }
+  .kbd-status.warn .kbd-sub{ color:#a3470a; }
+  @keyframes kbdPulse{ 0%,100%{ box-shadow:0 8px 24px rgba(0,0,0,.28); } 50%{ box-shadow:0 0 0 8px rgba(255,159,67,.35), 0 8px 24px rgba(0,0,0,.28); } }
+
   .toast{
     position:fixed; left:50%; bottom:24px; z-index:70;
     transform:translateX(-50%) translateY(20px);
@@ -464,6 +492,10 @@
   .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
 
   @media (max-width:560px){
+    .kbd-status{ right:8px; bottom:8px; padding:8px 12px 8px 8px; }
+    .kbd-icon{ width:42px; height:42px; font-size:24px; }
+    .kbd-title{ font-size:17px; }
+    .kbd-sub{ font-size:12px; }
     .char{ font-size:calc(var(--cs,84px) * .65); padding:2px 5px; }
     .word-display.thai .char{ padding:0 2px; }
     .word-display{ min-height:100px; }
@@ -562,13 +594,22 @@
 <div class="modal-backdrop" id="pinBackdrop">
   <div class="modal pin-modal" id="pinModal">
     <h2>🔒 ใส่รหัสครู</h2>
-    <p>ใส่รหัสเพื่อปลดล็อกเกมและเลือกด่านได้อิสระ</p>
+    <p>ใส่รหัสเพื่อปลดล็อกเกมและเลือกด่านได้อิสระ<br>(กดตัวเลขได้ทุกภาษาคีย์บอร์ด)</p>
     <input type="password" id="pinInput" inputmode="numeric" autocomplete="off" maxlength="12">
     <div class="pin-error" id="pinError"></div>
     <div class="modal-foot">
       <button type="button" class="btn" id="pinCancel" tabindex="-1">ยกเลิก</button>
       <button type="button" class="btn primary" id="pinOk" tabindex="-1">ตกลง</button>
     </div>
+  </div>
+</div>
+
+<!-- สถานะภาษาคีย์บอร์ด -->
+<div class="kbd-status unknown" id="kbdStatus" aria-live="polite">
+  <div class="kbd-icon" id="kbdIcon">⌨️</div>
+  <div>
+    <div class="kbd-title" id="kbdTitle">ยังไม่ทราบภาษาคีย์บอร์ด</div>
+    <div class="kbd-sub" id="kbdSub">พิมพ์ตัวอักษรสัก 1 ตัวเพื่อตรวจ</div>
   </div>
 </div>
 
@@ -757,6 +798,7 @@
   let pinOpen = false;
   let panelGame = 'en';
   let inputLocked = false;
+  let kbdLang = null;      // ภาษาคีย์บอร์ดที่ตรวจพบ: 'th' | 'en' | null (ยังไม่ทราบ)
 
   // ============ ระบบกันกดมั่ว / ล็อกแบบเพิ่มขึ้นเรื่อยๆ ============
   const WRONG_LIMIT = 5;
@@ -812,6 +854,10 @@
   const pinInput      = $('pinInput');
   const pinError      = $('pinError');
   const toastEl       = $('toast');
+  const kbdStatus     = $('kbdStatus');
+  const kbdIcon       = $('kbdIcon');
+  const kbdTitle      = $('kbdTitle');
+  const kbdSub        = $('kbdSub');
 
   // ============ ฟังก์ชันเล็กๆ ============
   // เกม 1 เปิดเสมอ / เกม 2 เปิดเมื่อผ่านเกม 1 / เกม 3 เปิดเมื่อผ่านเกม 2 / โหมดครูเปิดทุกเกม
@@ -953,12 +999,68 @@
     updateMissMeter();
   }
 
-  // ============ คำเตือนคีย์บอร์ด (ไม่นับเป็นพิมพ์ผิด) ============
+  // ============ สถานะภาษาคีย์บอร์ด ============
+  // เว็บเพจอ่านภาษาของคีย์บอร์ดจากระบบปฏิบัติการโดยตรงไม่ได้ จึงใช้ 2 วิธีร่วมกัน:
+  //  1) ดูตัวอักษรที่ถูกพิมพ์จริง (ตัวอักษรไทย = ภาษาไทย / a-z 0-9 = อังกฤษ) ใช้ได้ทุกเบราว์เซอร์
+  //  2) Keyboard Map API ของ Edge/Chrome (ถ้ามี) ใช้ตรวจก่อนพิมพ์และตอนระบบแจ้งว่าเปลี่ยนภาษา
+  function langOfKey(key){
+    if(!key || key.length !== 1) return null;
+    const c = key.codePointAt(0);
+    if(c >= 0x0E00 && c <= 0x0E7F) return 'th';
+    if(/^[A-Za-z0-9]$/.test(key)) return 'en';
+    return null; // เครื่องหมายต่างๆ บอกภาษาไม่ได้ (ทั้งสองภาษามี / - . , เหมือนกัน)
+  }
+
+  function setKbdLang(lang){
+    if(kbdLang === lang) return;
+    kbdLang = lang;
+    updateKbdStatus();
+  }
+
+  function updateKbdStatus(){
+    const need = GAMES[currentGame].isThai ? 'th' : 'en';
+    const needName = need === 'th' ? 'ภาษาไทย' : 'ภาษาอังกฤษ';
+    kbdStatus.classList.remove('ok','warn','unknown');
+
+    if(!kbdLang){
+      kbdStatus.classList.add('unknown');
+      kbdIcon.textContent = '⌨️';
+      kbdTitle.textContent = 'ยังไม่ทราบภาษาคีย์บอร์ด';
+      kbdSub.textContent = `เกมนี้ต้องใช้${needName} · พิมพ์ตัวอักษรสัก 1 ตัวเพื่อตรวจ`;
+      return;
+    }
+    kbdIcon.textContent = kbdLang === 'th' ? 'ก' : 'A';
+    kbdTitle.textContent = kbdLang === 'th' ? 'ภาษาไทย (TH)' : 'English (EN)';
+    if(kbdLang === need){
+      kbdStatus.classList.add('ok');
+      kbdSub.textContent = '✓ ภาษาถูกต้อง พร้อมพิมพ์';
+    } else {
+      kbdStatus.classList.add('warn');
+      kbdSub.textContent = `⚠️ เกมนี้ต้องใช้${needName} · กดปุ่ม ~ หรือ Alt + Shift`;
+    }
+  }
+
+  // ถามเบราว์เซอร์ว่าตอนนี้ปุ่ม A/Q ให้ตัวอักษรอะไร (มีเฉพาะเบราว์เซอร์ตระกูล Chromium เช่น Edge)
+  function probeLayout(onlyIfUnknown){
+    const kb = navigator.keyboard;
+    if(!kb || typeof kb.getLayoutMap !== 'function') return;
+    try{
+      kb.getLayoutMap().then(map=>{
+        const lang = langOfKey(map.get('KeyA')) || langOfKey(map.get('KeyQ'));
+        if(lang && (!onlyIfUnknown || !kbdLang)) setKbdLang(lang);
+      }).catch(()=>{});
+    }catch(err){ /* ใช้ไม่ได้ในบริบทนี้ ข้ามไป */ }
+  }
+
+  // คำเตือนคีย์บอร์ด (ไม่นับเป็นพิมพ์ผิด)
   let layoutWarnTimer = null;
   function showLayoutWarn(kind){
-    layoutWarn.textContent = kind === 'caps'
-      ? '⚠️ ปิด Caps Lock ก่อนนะ แล้วลองพิมพ์ใหม่ (ครั้งนี้ไม่นับว่าผิด)'
-      : '⚠️ ตอนนี้คีย์บอร์ดเป็นภาษาอังกฤษอยู่ กดปุ่ม ~ หรือ Alt + Shift เพื่อสลับเป็นภาษาไทย (ครั้งนี้ไม่นับว่าผิด)';
+    const msgs = {
+      caps: '⚠️ ปิด Caps Lock ก่อนนะ แล้วลองพิมพ์ใหม่ (ครั้งนี้ไม่นับว่าผิด)',
+      en:   '⚠️ ตอนนี้คีย์บอร์ดเป็นภาษาอังกฤษอยู่ กดปุ่ม ~ หรือ Alt + Shift เพื่อสลับเป็นภาษาไทย (ครั้งนี้ไม่นับว่าผิด)',
+      th:   '⚠️ ตอนนี้คีย์บอร์ดเป็นภาษาไทยอยู่ กดปุ่ม ~ หรือ Alt + Shift เพื่อสลับเป็นภาษาอังกฤษ (ครั้งนี้ไม่นับว่าผิด)'
+    };
+    layoutWarn.textContent = msgs[kind] || msgs.en;
     layoutWarn.classList.add('show');
     clearTimeout(layoutWarnTimer);
     layoutWarnTimer = setTimeout(hideLayoutWarn, 5000);
@@ -983,6 +1085,7 @@
 
     teacherBtn.textContent = teacherMode ? '🔓 เลือกด่าน (โหมดครู)' : '🔒 ปลดล็อกด่าน (ครู)';
     teacherBanner.classList.toggle('show', teacherMode);
+    updateKbdStatus();
   }
 
   function applyPhaseChrome(G, phase){
@@ -1481,9 +1584,42 @@
   $('pinCancel').addEventListener('click', ()=>{ $('pinCancel').blur(); closePin(); });
   pinBackdrop.addEventListener('click', (e)=>{ if(e.target === pinBackdrop) closePin(); });
   pinInput.addEventListener('keydown', (e)=>{
-    if(e.key === 'Enter'){ e.preventDefault(); submitPin(); }
-    else if(e.key === 'Escape'){ closePin(); }
+    if(e.key === 'Enter'){ e.preventDefault(); submitPin(); return; }
+    if(e.key === 'Escape'){ closePin(); return; }
+
+    // รับตัวเลขจากตำแหน่งปุ่มจริง (e.code) เพื่อให้ใส่รหัสได้แม้คีย์บอร์ดเป็นภาษาไทย
+    // (ภาษาไทยแถวตัวเลขจะออกเป็น ๅ / - ภ ... ไม่ใช่ 1 2 3 4)
+    const m = /^(?:Digit|Numpad)(\d)$/.exec(e.code || '');
+    if(m && (e.code.startsWith('Digit') || /^\d$/.test(e.key))){
+      e.preventDefault();
+      if(pinInput.value.length < 12) pinInput.value += m[1];
+      return;
+    }
+    // ไม่รับตัวอักษรอื่น (ยังใช้ Backspace, Ctrl+V ได้ตามปกติ)
+    if(e.key.length === 1 && !e.ctrlKey && !e.metaKey) e.preventDefault();
   });
+
+  // ตรวจภาษาคีย์บอร์ดจากทุกปุ่มที่กด (ดักตั้งแต่ขั้น capture จึงทำงานทุกสถานะของเกม)
+  document.addEventListener('keydown', (e)=>{
+    const lang = langOfKey(e.key);
+    if(lang){ setKbdLang(lang); return; }
+
+    // กดปุ่มสลับภาษา (~ / Alt+Shift / Ctrl+Shift): ค่าเดิมอาจไม่ตรงแล้ว จึงเปลี่ยนเป็น "ยังไม่ทราบ"
+    // แล้วถามเบราว์เซอร์อีกครั้ง (ถ้ารองรับ) ไม่เช่นนั้นจะรู้เมื่อพิมพ์ตัวอักษรตัวถัดไป
+    const isToggle = e.code === 'Backquote'
+      || (e.key === 'Shift'   && (e.altKey  || e.ctrlKey))
+      || (e.key === 'Alt'     && e.shiftKey)
+      || (e.key === 'Control' && e.shiftKey);
+    if(isToggle){
+      setKbdLang(null);
+      setTimeout(()=> probeLayout(false), 250);
+    }
+  }, true);
+
+  if(navigator.keyboard && typeof navigator.keyboard.addEventListener === 'function'){
+    navigator.keyboard.addEventListener('layoutchange', ()=> probeLayout(false));
+  }
+  window.addEventListener('focus', ()=> probeLayout(true));
 
   // กดปุ่มด้วยเมาส์แล้วไม่ให้ปุ่มรับโฟกัส (ปุ่มที่โฟกัสค้างคือต้นเหตุของบั๊ก Enter ข้ามด่าน)
   document.addEventListener('mousedown', (e)=>{
@@ -1510,6 +1646,12 @@
 
     const G = GAMES[currentGame];
     const expected = chars[currentIndex];
+
+    // เกมอังกฤษ: ถ้าคีย์บอร์ดยังเป็นภาษาไทยอยู่ ให้เตือนโดยไม่นับเป็นพิมพ์ผิด
+    if(!G.isThai && langOfKey(key) === 'th'){
+      showLayoutWarn('th');
+      return;
+    }
 
     // เกมไทย: ถ้าคีย์บอร์ดยังเป็นภาษาอังกฤษ หรือเปิด Caps Lock อยู่ ให้เตือนโดยไม่นับเป็นพิมพ์ผิด
     if(G.isThai && key !== expected){
@@ -1554,6 +1696,7 @@
   updateMissMeter();
   refreshChrome();
   loadWord(0);
+  probeLayout(true);
 })();
 </script>
 </body>
